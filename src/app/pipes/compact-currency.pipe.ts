@@ -1,8 +1,7 @@
 import { Pipe, PipeTransform } from '@angular/core';
 
 @Pipe({
-    name: 'compactCurrency',
-    standalone: true
+    name: 'compactCurrency'
 })
 export class CompactCurrencyPipe implements PipeTransform {
 
@@ -16,9 +15,9 @@ export class CompactCurrencyPipe implements PipeTransform {
         let formatted = '';
 
         if (absValue >= 1000000) {
-            formatted = (absValue / 1000000).toFixed(1).replace(/\.0$/, '') + 'm';
+            formatted = (absValue / 1000000).toFixed(1).replace(/\.0$/, '').replace('.', ',') + 'm';
         } else if (absValue >= 1000) {
-            formatted = (absValue / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+            formatted = (absValue / 1000).toFixed(1).replace(/\.0$/, '').replace('.', ',') + 'k';
         } else {
             formatted = Math.round(absValue).toString();
         }

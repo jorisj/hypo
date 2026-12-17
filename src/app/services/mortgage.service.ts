@@ -1,10 +1,14 @@
 import { Injectable } from '@angular/core';
 
+export type RepaymentType = 'annuity' | 'linear';
+
 export interface MortgageParams {
   amount: number;
   rate: number; // Annual interest rate in percentage
   months: number;
   startDate: Date;
+  type?: RepaymentType;
+  extraMonthly?: number; // Extra monthly repayment on top of the regular payment
 }
 
 export interface MonthlyPayment {
@@ -12,19 +16,54 @@ export interface MonthlyPayment {
   date: Date;
   payment: number;
   interest: number;
-  principal: number;
+  principal: number; // Regular + extra repayment
+  extra: number;
   remainingDebt: number;
+}
+
+export interface YearlyTotals {
+  year: number;
+  interest: number;
+  principal: number;
+}
+
+export interface ScheduleSummary {
+  totalInterest: number;
+  totalPaid: number;
+  endDate: Date | null;
+  paymentsMade: number;
+  remainingMonths: number;
+  interestThisYear: number;
+  nextPayment: MonthlyPayment | null;
 }
 
 export const DEFAULT_MORTGAGE_PARAMS = {
   amount: 300000,
   months: 360,
-  rate: 4.0
+  rate: 4.0,
+  type: 'annuity' as RepaymentType,
+  extraMonthly: 0,
 } as const;
 
-export interface YearlyInterest {
-  year: number;
-  interest: number;
+/** Adds months to a date, clamping the day (e.g. Jan 31 + 1 month = Feb 28/29). */
+export function addMonths(date: Date, months: number): Date {
+  const target = new Date(date.getFullYear(), date.getMonth() + months, 1);
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  target.setDate(Math.min(date.getDate(), lastDay));
+  return target;
+}
+
+/** Parses 'YYYY-MM-DD' as a local date (new Date('YYYY-MM-DD') would be UTC). */
+export function parseLocalDate(value: string): Date {
+  const [y, m, d] = value.split('-').map(Number);
+  if (!y || !m || !d) return new Date(NaN);
+  return new Date(y, m - 1, d);
+}
+
+/** Formats a date as 'YYYY-MM-DD' in local time. */
+export function toIsoDate(date: Date): string {
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 @Injectable({
@@ -41,97 +80,113 @@ export class MortgageService {
     if (annualRate === 0) return amount / months;
 
     const monthlyRate = annualRate / 100 / 12;
-    const numerator = monthlyRate * Math.pow(1 + monthlyRate, months);
-    const denominator = Math.pow(1 + monthlyRate, months) - 1;
-
-    return amount * (numerator / denominator);
+    const factor = Math.pow(1 + monthlyRate, months);
+    return amount * ((monthlyRate * factor) / (factor - 1));
   }
 
   /**
-   * Generates the amortization schedule.
+   * Generates the amortization schedule. The first payment falls one month after the start date.
+   * Extra repayments shorten the term; the regular payment stays the same.
    */
   generateSchedule(params: MortgageParams): MonthlyPayment[] {
     const { amount, rate, months, startDate } = params;
-    const monthlyPayment = this.calculateMonthlyPayment(amount, rate, months);
-    const monthlyRate = rate / 100 / 12;
+    const type = params.type ?? 'annuity';
+    const extraMonthly = Math.max(0, params.extraMonthly ?? 0);
+    if (amount <= 0 || months <= 0) return [];
 
-    let currentDebt = amount;
+    const monthlyRate = rate / 100 / 12;
+    const annuity = this.calculateMonthlyPayment(amount, rate, months);
+    const linearPrincipal = amount / months;
+
+    let debt = amount;
     const schedule: MonthlyPayment[] = [];
 
-    // Clone date to avoid mutating the original
-    const currentDate = new Date(startDate);
+    for (let i = 1; i <= months && debt > 0.005; i++) {
+      const interest = debt * monthlyRate;
+      let regular = type === 'linear' ? linearPrincipal : annuity - interest;
+      let extra = extraMonthly;
 
-    for (let i = 1; i <= months; i++) {
-      // Calculate interest for this month
-      const interest = currentDebt * monthlyRate;
-
-      // Principal part is payment minus interest
-      let principal = monthlyPayment - interest;
-
-      // Handle last month precision issues or if debt is less than payment
-      if (currentDebt - principal < 0.01) {
-        principal = currentDebt;
+      if (i === months || regular >= debt - 0.005) {
+        // Last payment: settle whatever is left
+        regular = debt;
+        extra = 0;
+      } else if (regular + extra > debt) {
+        extra = debt - regular;
       }
 
-      currentDebt -= principal;
-      if (currentDebt < 0) currentDebt = 0;
+      const principal = regular + extra;
+      debt = Math.max(0, debt - principal);
+      if (debt < 0.005) debt = 0;
 
       schedule.push({
         month: i,
-        date: new Date(currentDate),
-        payment: principal + interest,
+        date: addMonths(startDate, i),
+        payment: interest + principal,
         interest,
         principal,
-        remainingDebt: currentDebt,
+        extra,
+        remainingDebt: debt,
       });
-
-      // Increment month
-      currentDate.setMonth(currentDate.getMonth() + 1);
     }
 
     return schedule;
   }
 
-  /**
-   * Calculates the current debt based on the current date using an existing schedule.
-   * If no schedule is provided, it generates one.
-   */
-  getCurrentDebt(params: MortgageParams, existingSchedule?: MonthlyPayment[]): number {
-    const schedule = existingSchedule || this.generateSchedule(params);
-    const now = new Date();
-
-    // Find the latest entry where date <= now
-    const pastPayments = schedule.filter(p => p.date <= now);
-
-    if (pastPayments.length === 0) {
-      return params.amount; // No payments yet
+  /** Remaining debt after all payments up to and including `now`. */
+  getCurrentDebt(params: MortgageParams, existingSchedule?: MonthlyPayment[], now = new Date()): number {
+    const schedule = existingSchedule ?? this.generateSchedule(params);
+    let debt = params.amount;
+    for (const p of schedule) {
+      if (p.date > now) break;
+      debt = p.remainingDebt;
     }
-
-    if (pastPayments.length >= schedule.length) {
-      return 0; // Paid off
-    }
-
-    return pastPayments[pastPayments.length - 1].remainingDebt;
+    return debt;
   }
 
-  /**
-   * Calculates interest paid per year from a schedule
-   */
-  calculateYearlyInterest(schedule: MonthlyPayment[]): { yearly: YearlyInterest[], total: number } {
-    const interestByYear = new Map<number, number>();
-    let total = 0;
+  /** Key figures for a schedule relative to `now`. */
+  summarize(schedule: MonthlyPayment[], now = new Date()): ScheduleSummary {
+    let totalInterest = 0;
+    let totalPaid = 0;
+    let paymentsMade = 0;
+    let interestThisYear = 0;
+    let nextPayment: MonthlyPayment | null = null;
 
-    schedule.forEach(payment => {
-      const year = payment.date.getFullYear();
-      const current = interestByYear.get(year) || 0;
-      interestByYear.set(year, current + payment.interest);
-      total += payment.interest;
-    });
+    for (const p of schedule) {
+      totalInterest += p.interest;
+      totalPaid += p.payment;
+      if (p.date <= now) paymentsMade++;
+      else nextPayment ??= p;
+      if (p.date.getFullYear() === now.getFullYear()) interestThisYear += p.interest;
+    }
 
-    const yearly = Array.from(interestByYear.entries())
-      .map(([year, interest]) => ({ year, interest }))
-      .sort((a, b) => a.year - b.year);
+    return {
+      totalInterest,
+      totalPaid,
+      endDate: schedule.length ? schedule[schedule.length - 1].date : null,
+      paymentsMade,
+      remainingMonths: schedule.length - paymentsMade,
+      interestThisYear,
+      nextPayment,
+    };
+  }
 
-    return { yearly, total };
+  /** Interest and repayment per calendar year. */
+  calculateYearlyTotals(schedule: MonthlyPayment[]): { yearly: YearlyTotals[]; totalInterest: number; totalPrincipal: number } {
+    const byYear = new Map<number, YearlyTotals>();
+    let totalInterest = 0;
+    let totalPrincipal = 0;
+
+    for (const p of schedule) {
+      const year = p.date.getFullYear();
+      const row = byYear.get(year) ?? { year, interest: 0, principal: 0 };
+      row.interest += p.interest;
+      row.principal += p.principal;
+      byYear.set(year, row);
+      totalInterest += p.interest;
+      totalPrincipal += p.principal;
+    }
+
+    const yearly = [...byYear.values()].sort((a, b) => a.year - b.year);
+    return { yearly, totalInterest, totalPrincipal };
   }
 }

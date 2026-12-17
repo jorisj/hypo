@@ -3,9 +3,9 @@
     <div class="max-w-3xl mx-auto">
         <div class="text-center mb-12">
             <h1 class="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight sm:text-4xl mb-2">
-                Jaarlijks Renteoverzicht
+                Jaarlijks Overzicht
             </h1>
-            <p class="text-lg text-slate-600 dark:text-slate-400">Totaal betaalde rente per kalenderjaar.</p>
+            <p class="text-lg text-slate-600 dark:text-slate-400">Betaalde rente en aflossing per kalenderjaar.</p>
         </div>
 
         <div
@@ -19,31 +19,43 @@
                                 Jaar</th>
                             <th scope="col"
                                 class="px-6 py-3 text-right text-xs font-medium text-slate-500 dark:text-slate-300 uppercase tracking-wider">
-                                Betaalde Rente</th>
+                                Rente</th>
+                            <th scope="col"
+                                class="px-6 py-3 text-right text-xs font-medium text-slate-500 dark:text-slate-300 uppercase tracking-wider">
+                                Aflossing</th>
                         </tr>
                     </thead>
                     <tbody class="bg-white dark:bg-slate-800 divide-y divide-slate-200 dark:divide-slate-700">
-                        @for (row of yearlyInterest(); track row.year) {
-                        <tr class="hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors">
-                            <td
-                                class="px-6 py-4 whitespace-nowrap text-sm text-slate-900 dark:text-slate-100 font-medium">
+                        @for (row of yearly(); track row.year) {
+                        <tr class="hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors aria-[current=date]:bg-indigo-50 dark:aria-[current=date]:bg-indigo-500/10"
+                            [attr.aria-current]="row.year === currentYear ? 'date' : null">
+                            <th scope="row"
+                                class="px-6 py-4 whitespace-nowrap text-sm text-left text-slate-900 dark:text-slate-100 font-medium">
                                 {{ row.year }}
+                            </th>
+                            <td
+                                class="px-6 py-4 whitespace-nowrap text-sm text-rose-700 dark:text-rose-400 text-right font-medium">
+                                {{ row.interest | currency:'EUR':'symbol':'1.2-2' }}
                             </td>
                             <td
-                                class="px-6 py-4 whitespace-nowrap text-sm text-rose-600 dark:text-rose-400 text-right font-medium">
-                                {{ row.interest | currency:'EUR':'symbol':'1.2-2' }}
+                                class="px-6 py-4 whitespace-nowrap text-sm text-emerald-700 dark:text-emerald-400 text-right">
+                                {{ row.principal | currency:'EUR':'symbol':'1.2-2' }}
                             </td>
                         </tr>
                         }
                     </tbody>
                     <tfoot class="bg-slate-50 dark:bg-slate-700 border-t border-slate-200 dark:border-slate-700">
                         <tr>
+                            <th scope="row"
+                                class="px-6 py-4 whitespace-nowrap text-sm text-left font-bold text-slate-900 dark:text-slate-100">
+                                Totaal</th>
                             <td
-                                class="px-6 py-4 whitespace-nowrap text-sm font-bold text-slate-900 dark:text-slate-100">
-                                Totaal</td>
-                            <td
-                                class="px-6 py-4 whitespace-nowrap text-sm font-bold text-rose-600 dark:text-rose-400 text-right">
+                                class="px-6 py-4 whitespace-nowrap text-sm font-bold text-rose-700 dark:text-rose-400 text-right">
                                 {{ totalInterest() | currency:'EUR':'symbol':'1.2-2' }}
+                            </td>
+                            <td
+                                class="px-6 py-4 whitespace-nowrap text-sm font-bold text-emerald-700 dark:text-emerald-400 text-right">
+                                {{ totalPrincipal() | currency:'EUR':'symbol':'1.2-2' }}
                             </td>
                         </tr>
                     </tfoot>
@@ -54,7 +66,7 @@
         <div class="flex justify-center">
             <a routerLink="/" [queryParams]="currentParams()"
                 class="inline-flex items-center px-4 py-2 border border-transparent text-base font-medium rounded-md shadow-sm text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-colors">
-                Terug naar Calculator
+                &larr; Terug naar calculator
             </a>
         </div>
     </div>
